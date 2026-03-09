@@ -1,0 +1,1548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aya's Adventure</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Fredoka+One:wght@400;600&display=swap');
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center;}
+#wrap{position:relative;width:100vw;height:100vh;max-width:calc(100vh*16/9);max-height:calc(100vw*9/16);}
+#hud{position:absolute;top:0;left:0;width:100%;height:11%;background:linear-gradient(180deg,#0d001a,#1a003a);
+  border-bottom:0.3% solid #aa00ff;display:flex;align-items:center;padding:0 2%;gap:2.5%;z-index:20;
+  box-shadow:0 0.3% 1.5% rgba(170,0,255,0.5);}
+.hi{color:#aaa;font-family:'Press Start 2P',monospace;font-size:1vh;display:flex;flex-direction:column;gap:0.3vh;}
+.aya-label{color:#ff69b4;}
+.hv{color:#ffe500;font-size:1.35vh;letter-spacing:0.05em;}
+.aya-value{color:#ff69b4;}
+#storyBar{position:absolute;top:11%;left:0;width:100%;z-index:15;pointer-events:none;height:7%;
+  display:flex;align-items:center;background:rgba(0,0,40,0.92);
+  border-bottom:1px solid rgba(180,60,255,0.35);overflow:hidden;}
+#storyText{font-family:'Fredoka One',cursive;font-size:2vh;color:#eeccff;padding:0 3%;
+  white-space:nowrap;text-shadow:0 0 8px rgba(200,80,255,0.8);transition:opacity 0.35s;}
+#canvas{display:block;position:absolute;top:18%;left:0;width:100%;height:82%;}
+#overlay{position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(6,0,18,0.97);
+  z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.6vh;}
+#overlay h1{color:#ff00ff;font-family:'Press Start 2P',monospace;font-size:2.6vh;
+  text-shadow:0 0 20px #ff00ff,0 0 40px #aa00ff;text-align:center;line-height:1.9;}
+#overlay p{color:#ccaaff;font-family:'Fredoka One',cursive;font-size:1.8vh;text-align:center;line-height:2;max-width:56%;}
+.btn{background:linear-gradient(135deg,#ff00ff,#7700cc);color:#fff;border:none;
+  padding:1.3vh 3vw;border-radius:0.7vh;font-family:'Press Start 2P',monospace;font-size:1.3vh;
+  cursor:pointer;box-shadow:0 0 20px rgba(255,0,255,0.5);transition:all 0.18s;}
+.btn:hover{transform:scale(1.07);box-shadow:0 0 35px rgba(255,0,255,0.85);}
+#muteBtn{position:absolute;top:0;right:1%;height:11%;display:flex;align-items:center;
+  font-size:1.8vh;cursor:pointer;z-index:25;color:#fff;background:none;border:none;
+  font-family:'Press Start 2P',monospace;}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">
+    <div class="hi">SCORE<div class="hv" id="scoreEl">0</div></div>
+    <div class="hi">LIVES<div class="hv" id="livesEl">♥♥♥</div></div>
+    <div class="hi">LEVEL<div class="hv" id="levelEl">1</div></div>
+    <div class="hi aya-label">AYA<div class="hv aya-value" id="ayaEl">0/0</div></div>
+    <div class="hi" style="margin-left:auto">POWER<div class="hv" id="powerEl">—</div></div>
+  </div>
+  <button id="muteBtn" title="Toggle Music">🔊</button>
+  <div id="storyBar"><div id="storyText">✨ Aya's adventure begins...</div></div>
+  <canvas id="canvas"></canvas>
+  <div id="overlay">
+    <h1> AYA'S ADVENTURE </h1>
+    <p>
+      ← → / A D &nbsp;Move &nbsp;|&nbsp; ↑ W Z &nbsp;Jump &nbsp;|&nbsp; SPACE &nbsp;Shoot<br>
+      <b style="color:#ffe500">Stomp enemies from ABOVE · Some can't be stomped!</b><br>
+      Collect all <span style="color:#ffe500">Aya</span> words to clear each level<br><br>
+      ❤️ bouncing hearts &nbsp; 😭 INVINCIBLE &nbsp; 🤨 freeze shot<br>
+      🙂 double jump &nbsp; 😑 reflect shield &nbsp; 👍 3× score<br><br>
+      <b style="color:#ff4444">Red spiky hazards</b> = instant damage &nbsp;|&nbsp; <b style="color:#ff8800">Glowing enemies</b> shoot back!
+    </p>
+    <button class="btn" id="startBtn">▶ &nbsp;START GAME</button>
+  </div>
+</div>
+<script>
+// ═══════════════════════════════════════════════
+// AUDIO ENGINE  (Web Audio API — no files needed)
+// ═══════════════════════════════════════════════
+let AC, muted=false;
+function initAudio(){
+  if(AC) return;
+  AC = new (window.AudioContext||window.webkitAudioContext)();
+  startBgMusic();
+}
+document.getElementById('muteBtn').onclick=()=>{
+  muted=!muted;
+  document.getElementById('muteBtn').textContent=muted?'🔇':'🔊';
+  if(AC){ if(muted) AC.suspend(); else AC.resume(); }
+};
+
+// ── helpers ──
+function mkOsc(type,freq,vol,dur,when){
+  if(!AC||muted) return;
+  const g=AC.createGain(), o=AC.createOscillator();
+  o.type=type; o.frequency.setValueAtTime(freq,when||AC.currentTime);
+  g.gain.setValueAtTime(vol,when||AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001,(when||AC.currentTime)+dur);
+  o.connect(g); g.connect(AC.destination);
+  o.start(when||AC.currentTime); o.stop((when||AC.currentTime)+dur+0.01);
+}
+function mkNoise(vol,dur,when){
+  if(!AC||muted) return;
+  const buf=AC.createBuffer(1,AC.sampleRate*dur,AC.sampleRate);
+  const d=buf.getChannelData(0);
+  for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  const src=AC.createBufferSource(), g=AC.createGain();
+  src.buffer=buf; g.gain.setValueAtTime(vol,when||AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001,(when||AC.currentTime)+dur);
+  src.connect(g); g.connect(AC.destination);
+  src.start(when||AC.currentTime);
+}
+
+// ── sound effects ──
+function sfxJump(){ mkOsc('square',280,0.22,0.12); mkOsc('square',420,0.15,0.09,AC.currentTime+0.06); }
+function sfxStomp(){ mkOsc('square',180,0.3,0.08); mkOsc('square',80,0.25,0.12,AC.currentTime+0.04); }
+function sfxCoin(){ if(!muted){ const audio = new Audio('ayaya.mp3'); audio.play(); } }
+function sfxHurt(){ mkOsc('sawtooth',120,0.3,0.18); mkNoise(0.15,0.12); }
+function sfxPowerup(){ [440,550,660,770,880].forEach((f,i)=>mkOsc('square',f,0.18,0.1,AC.currentTime+i*0.07)); }
+function sfxShoot(){ mkOsc('square',320,0.15,0.07); mkOsc('square',480,0.1,0.06,AC.currentTime+0.03); }
+function sfxEnemyShoot(){ mkOsc('triangle',200,0.12,0.09); mkOsc('sawtooth',150,0.08,0.07,AC.currentTime+0.04); }
+function sfxDead(){ [220,180,140,100,70].forEach((f,i)=>mkOsc('sawtooth',f,0.2,0.15,AC.currentTime+i*0.1)); }
+function sfxLevelClear(){ [440,494,523,587,659,698,784,880].forEach((f,i)=>mkOsc('square',f,0.18,0.18,AC.currentTime+i*0.1)); }
+function sfxFreeze(){ for(let i=0;i<6;i++) mkOsc('sine',800+i*120,0.08,0.08,AC.currentTime+i*0.04); }
+
+// ── background music (looping) ──
+let bgMusicNodes=[];
+function startBgMusic(){
+  if(!AC||muted) return;
+  stopBgMusic();
+  // Simple chiptune: melody + bass + hi-hat pattern
+  const BPM=148, BEAT=60/BPM;
+  const melody=[
+    [659,1],[523,0.5],[587,0.5],[659,1],[523,1],
+    [494,1],[440,1],[392,1],[440,0.5],[494,0.5],
+    [523,1],[440,1],[392,0.5],[349,0.5],[392,1],
+    [440,1],[523,1],[587,0.5],[659,0.5]
+  ];
+  const bass=[
+    [165,1],[131,1],[147,1],[110,1],[131,1],[165,1],[147,1],[196,1],
+    [165,1],[131,1],[147,1],[110,1],[131,1],[165,1],[196,1],[220,1]
+  ];
+
+  function schedulePattern(){
+    if(!AC||muted) return;
+    let t=AC.currentTime+0.05;
+    let loop=0;
+    function doLoop(){
+      // melody
+      melody.forEach(([f,dur])=>{
+        mkOsc('square',f,0.12,dur*BEAT*0.85,t);
+        t+=dur*BEAT;
+      });
+      // bass (overlapping with melody)
+      let bt=AC.currentTime+0.05+loop*melody.reduce((s,[,d])=>s+d,0)*BEAT;
+      bass.forEach(([f,dur])=>{ mkOsc('triangle',f,0.18,dur*BEAT*0.9,bt); bt+=dur*BEAT; });
+      // hi-hat
+      const melDur=melody.reduce((s,[,d])=>s+d,0)*BEAT;
+      for(let i=0;i<melDur/BEAT*2;i++) mkNoise(0.04,0.06,AC.currentTime+0.05+loop*melDur+i*(BEAT/2));
+      loop++;
+    }
+    doLoop();
+    // Schedule next loop
+    const loopDur=melody.reduce((s,[,d])=>s+d,0)*BEAT*1000;
+    const tid=setInterval(()=>{ if(!AC||muted){clearInterval(tid);return;} doLoop(); },loopDur);
+    bgMusicNodes.push(tid);
+  }
+  schedulePattern();
+}
+function stopBgMusic(){ bgMusicNodes.forEach(id=>clearInterval(id)); bgMusicNodes=[]; }
+
+// ═══════════════════════════════════════════════
+// CANVAS SETUP
+// ═══════════════════════════════════════════════
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const VW=800,VH=400;
+function resizeCanvas(){
+  const r=document.getElementById('wrap').getBoundingClientRect();
+  canvas.width=VW; canvas.height=VH;
+  canvas.style.width=r.width+'px';
+  canvas.style.height=(r.height*0.82)+'px';
+}
+window.addEventListener('resize',resizeCanvas); resizeCanvas();
+
+// ═══════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════
+const G=0.46,JF=-12,SPD=4.0,TILE=32;
+const PW=36,PH=30,EW=44,EH=30;
+const GY=VH-TILE;
+
+// ═══════════════════════════════════════════════
+// STORY
+// ═══════════════════════════════════════════════
+const STORIES=[
+  [[0,"Chapter 1: Hey Aya! Use the power of your emojis and the Ayas to defeat Souhaib"],[700,"If you lose you accept Souhaib's apology, but that won't happen with cool Aya"],[1500,"Aya will wipe Souhaib's tears with her cool papier mouchoirs"],[2300,"Halfway there! The Souhaib rangers are getting nervous. As they should."],[3100,"That was a close one. Three thorns, two pits, one very determined Aya. Unstoppable."],[3900,"Last Aya sign visible! One final sprint and Souhaib go cries."]],
+  [[0,"Chapter 2: Use your cool side eye look to kill Souhaib"],[600,"His patrol squads are faster here. Some even shoot back. Nobody warned Aya about this."],[1400,"Aya finds the side eye look emoji, Souhaib is doomed."],[2200,"The Ayas are hidden in narrow passages. Deliberate. Petty. Very Souhaib."],[3100,"Three shooter Souhaib squads block the exit. Aya loads up and charges through."],[4000,"The city cheers, silently, because they may make our cool Aya angry"]],
+  [[0,"Chapter 3: The Lava Castle. Souhaib sits on a throne of stolen Aya's. Actual villain arc."],[800,"He's made armored variants of himself. They can't be stomped. Aya will need to shoot."],[1700,"LAVA FLOOR SECTIONS. Moving platforms. Armored shooters. This is the finale."],[2600,"Three armored Souhaib units fire simultaneously. Aya activates INVINCIBLE mode. They regret it."],[3500,"😭 INVINCIBLE Aya plows through everything. The castle literally shakes. Dramatic."],[4400,"NOOOO!!! Not again!! I promise I won't let this happen again Aya!"]],
+];
+
+// ═══════════════════════════════════════════════
+// TILE DRAW
+// ═══════════════════════════════════════════════
+function drawTile(x,y,w,h,style){
+  ctx.save();
+  switch(style){
+    case 'grass':
+      ctx.fillStyle='#5c3317'; ctx.fillRect(x,y+9,w,h-9);
+      ctx.fillStyle='#2d8b2d'; ctx.fillRect(x,y,w,11);
+      ctx.fillStyle='#3db33d'; ctx.fillRect(x,y,w,5);
+      ctx.fillStyle='rgba(255,255,255,0.12)'; ctx.fillRect(x,y,w,2);
+      ctx.fillStyle='#5ecf5e';
+      for(let i=4;i<w-4;i+=8){ctx.fillRect(x+i,y-4,2,5);}
+      break;
+    case 'stone':
+      ctx.fillStyle='#4a6370'; ctx.fillRect(x,y,w,h);
+      ctx.fillStyle='#30454e';
+      ctx.fillRect(x,y+h/2-1,w,2);
+      {const bw=Math.max(2,Math.floor(w/2));
+      ctx.fillRect(x+bw,y,2,h/2);
+      ctx.fillRect(x+bw/2,y+h/2,2,h/2);}
+      ctx.fillStyle='rgba(255,255,255,0.08)'; ctx.fillRect(x,y,w,2);
+      break;
+    case 'brick':
+      ctx.fillStyle='#7a3020'; ctx.fillRect(x,y,w,h);
+      ctx.fillStyle='#4a1a0e';
+      ctx.fillRect(x,y+h/2-1,w,2);
+      {const b=Math.max(2,Math.floor(w/3));
+      ctx.fillRect(x+b,y,2,h/2); ctx.fillRect(x+2*b,y,2,h/2);
+      ctx.fillRect(x+b/2,y+h/2,2,h/2); ctx.fillRect(x+b*1.5,y+h/2,2,h/2);}
+      ctx.fillStyle='rgba(255,140,60,0.06)'; ctx.fillRect(x,y,w,2);
+      break;
+    case 'metal':
+      {const g=ctx.createLinearGradient(x,y,x,y+h);
+      g.addColorStop(0,'#8fa8b2'); g.addColorStop(0.4,'#4e6a78'); g.addColorStop(1,'#32444e');
+      ctx.fillStyle=g; ctx.fillRect(x,y,w,h);
+      ctx.fillStyle='rgba(255,255,255,0.16)'; ctx.fillRect(x,y,w,3);
+      ctx.fillStyle='rgba(0,0,0,0.16)'; ctx.fillRect(x,y+h-3,w,3);
+      ctx.fillStyle='#6a8890';
+      for(let i=8;i<w-4;i+=14){ctx.beginPath();ctx.arc(x+i,y+h/2,2.5,0,Math.PI*2);ctx.fill();}}
+      break;
+    case 'cloud':
+      ctx.fillStyle='rgba(240,248,255,0.9)'; ctx.fillRect(x,y,w,h);
+      ctx.fillStyle='rgba(190,210,255,0.5)'; ctx.fillRect(x,y+h-6,w,6);
+      ctx.fillStyle='rgba(255,255,255,0.65)'; ctx.fillRect(x+2,y,w-4,5);
+      break;
+    default:
+      ctx.fillStyle='#555'; ctx.fillRect(x,y,w,h);
+  }
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════
+// HAZARD DRAW — big bright danger spikes
+// ═══════════════════════════════════════════════
+function drawHazardDecal(h, cx_offset){
+  const rx=h.x-cx_offset;
+  if(rx>VW+80||rx+h.w<-80) return;
+  ctx.save();
+  if(h.type==='thorn'){
+    // Glowing red danger stripe bar
+    ctx.fillStyle='rgba(180,0,0,0.55)';
+    ctx.fillRect(rx,GY-3,h.w,3);
+    // Large spikes — very visible
+    const n=Math.max(1,Math.floor(h.w/18));
+    const sw=h.w/n;
+    for(let i=0;i<n;i++){
+      const sx=rx+i*sw+sw/2;
+      const tipY=GY-28;
+      // black outline spike
+      ctx.beginPath();
+      ctx.moveTo(sx,tipY-3); ctx.lineTo(sx-sw*0.44-2,GY+2); ctx.lineTo(sx+sw*0.44+2,GY+2);
+      ctx.closePath(); ctx.fillStyle='#1a0000'; ctx.fill();
+      // red spike fill
+      ctx.beginPath();
+      ctx.moveTo(sx,tipY); ctx.lineTo(sx-sw*0.42,GY); ctx.lineTo(sx+sw*0.42,GY);
+      ctx.closePath();
+      const spkG=ctx.createLinearGradient(sx,tipY,sx,GY);
+      spkG.addColorStop(0,'#ff1111'); spkG.addColorStop(0.5,'#cc0000'); spkG.addColorStop(1,'#880000');
+      ctx.fillStyle=spkG; ctx.fill();
+      // bright glint on tip
+      ctx.fillStyle='rgba(255,180,180,0.8)'; ctx.fillRect(sx-1,tipY,2,6);
+    }
+    // pulsing glow overlay
+    const pulse=0.3+0.25*Math.sin(Date.now()/220);
+    ctx.shadowColor='#ff0000'; ctx.shadowBlur=14;
+    ctx.strokeStyle=`rgba(255,50,50,${pulse})`;
+    ctx.lineWidth=1.5;
+    for(let i=0;i<n;i++){
+      const sx=rx+i*sw+sw/2;
+      ctx.beginPath(); ctx.moveTo(sx,GY-25); ctx.lineTo(sx-sw*0.4,GY); ctx.lineTo(sx+sw*0.4,GY);
+      ctx.closePath(); ctx.stroke();
+    }
+    // DANGER label
+    ctx.font='bold 7px "Press Start 2P",monospace';
+    ctx.fillStyle=`rgba(255,80,80,${0.6+0.4*Math.sin(Date.now()/300)})`;
+    ctx.textAlign='center'; ctx.shadowBlur=6; ctx.shadowColor='#ff0000';
+    if(h.w>30) ctx.fillText('!',rx+h.w/2,GY-32);
+  } else if(h.type==='hole'){
+    // Very dark pit with glowing danger edge
+    ctx.fillStyle='#050010'; ctx.fillRect(rx,GY,h.w,TILE+8);
+    // Red warning edge stripes
+    ctx.fillStyle='rgba(200,0,0,0.4)';
+    for(let di=0;di<h.w;di+=12) ctx.fillRect(rx+di,GY,7,5);
+    ctx.fillStyle='rgba(255,0,0,0.55)'; ctx.fillRect(rx,GY,h.w,2);
+    ctx.fillStyle='rgba(255,0,0,0.2)'; ctx.fillRect(rx,GY,h.w,6);
+  }
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════
+// BACKGROUND DRAW
+// ═══════════════════════════════════════════════
+function drawBackground(style,levelW){
+  const cx=camera.x;
+  if(style==='sky'){
+    const g=ctx.createLinearGradient(0,0,0,VH);
+    g.addColorStop(0,'#1155aa'); g.addColorStop(0.5,'#3a9edc'); g.addColorStop(1,'#a8dff5');
+    ctx.fillStyle=g; ctx.fillRect(0,0,VW,VH);
+    // mountains
+    ctx.save(); ctx.globalAlpha=0.2; ctx.fillStyle='#2a6e40';
+    for(let i=-1;i<4;i++){
+      const mx=((i*300-cx*0.13)%VW+VW+300)%VW-40;
+      ctx.beginPath(); ctx.moveTo(mx,VH); ctx.lineTo(mx+85,VH-120); ctx.lineTo(mx+170,VH); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(mx+100,VH); ctx.lineTo(mx+185,VH-95); ctx.lineTo(mx+270,VH); ctx.fill();
+    }
+    ctx.restore();
+    // clouds
+    [{p:0.07,y:55,r:54},{p:0.24,y:38,r:68},{p:0.43,y:62,r:48},{p:0.61,y:42,r:60},{p:0.79,y:58,r:56},{p:0.94,y:35,r:62}]
+    .forEach(c=>{
+      const ccx=((c.p*levelW-cx*0.26)%(VW+180)+VW+180)%VW;
+      ctx.save(); ctx.globalAlpha=0.78; ctx.fillStyle='#fff';
+      ctx.beginPath(); ctx.arc(ccx,c.y,c.r,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ccx+c.r*0.55,c.y+9,c.r*0.65,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ccx-c.r*0.55,c.y+9,c.r*0.6,0,Math.PI*2); ctx.fill();
+      ctx.restore();
+    });
+    // trees
+    ctx.fillStyle='#1a5218';
+    for(let ti=-1;ti<Math.ceil(VW/70)+2;ti++){
+      const tx=((ti*70-cx*0.45)%(VW+90)+VW+90)%VW;
+      ctx.fillRect(tx+30,VH-50,7,26); ctx.beginPath(); ctx.arc(tx+33,VH-52,17,0,Math.PI*2); ctx.fill();
+    }
+  } else if(style==='night'){
+    const g=ctx.createLinearGradient(0,0,0,VH);
+    g.addColorStop(0,'#030310'); g.addColorStop(1,'#0a1428');
+    ctx.fillStyle=g; ctx.fillRect(0,0,VW,VH);
+    for(let i=0;i<88;i++){
+      const sx=((i*197+cx*0.04)%(VW+20)+VW+20)%VW, sy=(i*107)%170;
+      const fl=Math.sin(Date.now()/380+i)*0.5+0.5;
+      ctx.globalAlpha=0.22+fl*0.68; ctx.fillStyle='#fff'; ctx.fillRect(sx,sy,i%4===0?2:1,i%4===0?2:1);
+    }
+    ctx.globalAlpha=1;
+    ctx.save(); ctx.fillStyle='#fff9e6'; ctx.shadowColor='#ffe082'; ctx.shadowBlur=30;
+    ctx.beginPath(); ctx.arc(VW-65-(cx*0.015)%140,42,22,0,Math.PI*2); ctx.fill(); ctx.restore();
+    // city
+    ctx.save(); ctx.fillStyle='#050518';
+    for(let bi=0;bi<Math.ceil(VW/46)+2;bi++){
+      const bx=((bi*46-cx*0.36)%(VW+96)+VW+96)%VW-4;
+      const bh=55+Math.sin(bi*0.22)*28;
+      ctx.fillRect(bx,VH-bh,40,bh);
+    }
+    ctx.fillStyle='rgba(255,255,140,0.4)';
+    for(let bi=0;bi<Math.ceil(VW/46)+2;bi++){
+      const bx=((bi*46-cx*0.36)%(VW+96)+VW+96)%VW-4;
+      const bh=55+Math.sin(bi*0.22)*28;
+      for(let wy=VH-bh+6;wy<VH-8;wy+=11) for(let wx=4;wx<34;wx+=9) if((bi*17+wy)%13<7) ctx.fillRect(bx+wx,wy,5,7);
+    }
+    ctx.restore();
+  } else {
+    const g=ctx.createLinearGradient(0,0,0,VH);
+    g.addColorStop(0,'#180000'); g.addColorStop(0.7,'#2a0600'); g.addColorStop(1,'#100000');
+    ctx.fillStyle=g; ctx.fillRect(0,0,VW,VH);
+    // lava glow floor
+    const lg=ctx.createLinearGradient(0,VH-85,0,VH);
+    lg.addColorStop(0,'rgba(255,70,0,0)'); lg.addColorStop(1,'rgba(255,40,0,0.5)');
+    ctx.fillStyle=lg; ctx.fillRect(0,VH-85,VW,85);
+    for(let i=0;i<VW;i+=5){
+      const h2=Math.sin(Date.now()/210+i*0.24)*5+7;
+      ctx.fillStyle=`rgba(255,${60+Math.round(Math.sin(Date.now()/190+i)*30)},0,0.3)`;
+      ctx.fillRect(i,VH-h2,5,h2);
+    }
+    // brick walls bg
+    ctx.save(); ctx.globalAlpha=0.13; ctx.fillStyle='#4a1508';
+    for(let row=0;row<5;row++) for(let col=0;col<Math.ceil(VW/64)+2;col++){
+      const bx=((col*64+(row%2)*32)-cx*0.17)%(VW+78)-14;
+      ctx.fillRect(bx,row*36,62,34);
+    }
+    ctx.globalAlpha=0.22; ctx.strokeStyle='#622010'; ctx.lineWidth=1;
+    for(let row=0;row<5;row++) for(let col=0;col<Math.ceil(VW/64)+2;col++){
+      const bx=((col*64+(row%2)*32)-cx*0.17)%(VW+78)-14;
+      ctx.strokeRect(bx,row*36,62,34);
+    }
+    ctx.restore();
+    // embers
+    for(let i=0;i<14;i++){
+      const ex=((i*149+Date.now()/22)%VW+VW)%VW;
+      const ey=VH-25-((Date.now()/4.2+i*52)%VH);
+      ctx.fillStyle=`rgba(255,${90+i*10},0,0.6)`;
+      ctx.beginPath(); ctx.arc(ex,ey,1.5+Math.sin(i)*0.7,0,Math.PI*2); ctx.fill();
+    }
+  }
+}
+function drawGround(style){
+  if(style==='sky'){
+    ctx.fillStyle='#2e8b2e'; ctx.fillRect(0,GY,VW,TILE);
+    ctx.fillStyle='#3daa3d'; ctx.fillRect(0,GY,VW,6);
+    ctx.fillStyle='#1e5e1e'; ctx.fillRect(0,GY+TILE-4,VW,4);
+  } else if(style==='night'){
+    ctx.fillStyle='#1a2630'; ctx.fillRect(0,GY,VW,TILE);
+    ctx.fillStyle='#22343e'; ctx.fillRect(0,GY,VW,5);
+    ctx.fillStyle='rgba(0,210,255,0.3)'; ctx.fillRect(0,GY,VW,2);
+  } else {
+    const t=Date.now()/300;
+    ctx.fillStyle='#720000'; ctx.fillRect(0,GY,VW,TILE);
+    ctx.fillStyle='#b03000';
+    for(let i=0;i<VW;i+=16){ const lh=3+Math.sin(t+i*0.16)*3; ctx.fillRect(i,GY,13,lh); }
+    ctx.fillStyle='rgba(255,120,0,0.35)'; ctx.fillRect(0,GY,VW,3);
+  }
+}
+
+// ═══════════════════════════════════════════════
+// PARTICLE SYSTEM — cleaner, purpose-built
+// ═══════════════════════════════════════════════
+// Types: 'circle','square','spark','ring'
+function mkParticle(wx,wy,opts){
+  return{wx,wy,vx:opts.vx||0,vy:opts.vy||0,grav:opts.grav||0,
+    color:opts.color||'#fff',shape:opts.shape||'circle',
+    r:opts.r||3,life:opts.life||30,ml:opts.life||30,
+    rot:Math.random()*Math.PI*2,rotV:opts.rotV||0,alpha:1};
+}
+let particles=[];
+function burstCircle(wx,wy,color,n=10,speed=3.5){
+  for(let i=0;i<n;i++){
+    const a=Math.random()*Math.PI*2,s=speed*(0.4+Math.random()*0.8);
+    particles.push(mkParticle(wx,wy,{vx:Math.cos(a)*s,vy:Math.sin(a)*s-1.5,grav:0.18,
+      color,shape:'circle',r:2+Math.random()*2.5,life:28+Math.random()*14}));
+  }
+}
+function burstSparks(wx,wy,color,n=8){
+  for(let i=0;i<n;i++){
+    const a=Math.random()*Math.PI*2,s=2+Math.random()*5;
+    particles.push(mkParticle(wx,wy,{vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,grav:0.25,
+      color,shape:'spark',r:1.5+Math.random()*1.5,life:20+Math.random()*12,rotV:0.3}));
+  }
+}
+function ringPop(wx,wy,color,r=20){
+  particles.push(mkParticle(wx,wy,{color,shape:'ring',r,life:18,grav:0}));
+}
+function stompEffect(wx,wy){
+  burstSparks(wx,wy,'#ffdd44',12);
+  ringPop(wx,wy,'rgba(255,220,100,0.7)',18);
+}
+function coinEffect(wx,wy){
+  burstCircle(wx,wy,'#00ffff',6,2.5);
+  for(let i=0;i<4;i++) particles.push(mkParticle(wx,wy,{vx:(Math.random()-0.5)*2,vy:-3-Math.random()*2,grav:0.1,
+    color:'#fff9a0',shape:'spark',r:1,life:22}));
+  ringPop(wx,wy,'rgba(255,230,60,0.5)',14);
+}
+function hurtEffect(wx,wy){
+  burstCircle(wx,wy,'#ff3333',10,4);
+  burstSparks(wx,wy,'#ff8888',8);
+  ringPop(wx,wy,'rgba(255,60,60,0.6)',24);
+}
+function powerupEffect(wx,wy,color){
+  burstCircle(wx,wy,color,16,5);
+  ringPop(wx,wy,color+'aa',28);
+  ringPop(wx,wy,color+'66',40);
+}
+function deadEffect(wx,wy){
+  burstCircle(wx,wy,'#ff4444',16,6);
+  burstSparks(wx,wy,'#ffaa44',14);
+  ringPop(wx,wy,'rgba(255,80,80,0.5)',32);
+}
+function jumpEffect(wx,wy){
+  for(let i=0;i<4;i++) particles.push(mkParticle(wx,wy,{vx:(Math.random()-0.5)*2,vy:1,grav:-0.05,
+    color:'rgba(220,220,255,0.5)',shape:'circle',r:3+i,life:12-i*2}));
+}
+
+let floatTexts=[];
+function floatTxt(wx,wy,txt,color='#ffff88'){
+  floatTexts.push({wx,wy,txt,color,alpha:1,vy:-1.4,life:70});
+}
+
+// ═══════════════════════════════════════════════
+// LEVEL DEFINITIONS
+// Redesigned: mostly ground-based, shorter air platforms,
+// obstacles on ground (thorns, pits, barriers, enemies)
+// ═══════════════════════════════════════════════
+// Enemy types:
+//   'normal'   — stomp OK, walks patrol
+//   'fast'     — stomp OK, fast walk
+//   'shooter'  — stomp OK, shoots projectiles at player
+//   'armored'  — CANNOT be stomped, needs projectile kill, slow
+//   'bomber'   — stomp OK, drops bombs downward
+
+function P(x,y,w,s='grass'){return{x,y,w,h:TILE,style:s,moving:false};}
+function MP(x,y,w,s,dx,x1,x2){return{x,y,w,h:TILE-10,style:s,moving:true,dx,x1,x2,ox:x};}
+function TH(x,w){return{x,y:GY-26,w,h:26,type:'thorn'};}
+function HOLE(x,w){return{x,y:GY,w,h:TILE,type:'hole'};}
+function EN(x,x1,x2,spd,hp,type='normal',platY=null){
+  return{x,y:platY||GY-EH,patX1:x1,patX2:x2,spd,hp,maxHp:hp,type,dir:1,vy:0,
+    frozen:0,origX:x,shootCD:type==='shooter'||type==='bomber'?120+Math.random()*60:9999};
+}
+
+const LEVELS=[
+// ─── LEVEL 1: GREEN MEADOW ─────────────────────────────────────────────────
+// Mostly ground-based. Low platforms close to floor.
+// Hazards interrupt ground flow. Enemies patrol segments.
+{
+  name:'Meadow',bg:'sky',W:3600,story:STORIES[0],
+  ps:{x:55,y:GY-PH},
+  plat:[
+    // short ramps/steps very close to ground — no sky-high columns
+    P(300,GY-52,80),        // gentle step up
+    P(440,GY-52,70),
+    P(600,GY-80,100),       // small hill
+    P(760,GY-52,80),
+    P(950,GY-80,120),
+    P(1150,GY-52,90),
+    P(1320,GY-110,80),      // slightly taller for a coin
+    P(1500,GY-80,100),
+    P(1700,GY-52,80),
+    P(1880,GY-110,90),
+    P(2060,GY-80,100),
+    P(2250,GY-52,80),
+    P(2420,GY-110,90),
+    P(2610,GY-80,100),
+    P(2800,GY-140,90,'stone'),   // "checkpoint" raised area
+    P(2950,GY-80,80,'stone'),
+    P(3100,GY-110,100,'stone'),
+    P(3280,GY-80,80,'stone'),
+    P(3440,GY-52,90,'stone'),
+  ],
+  mplat:[
+    MP(850,GY-100,120,'cloud',1.5,740,1020),    // Made wider
+    MP(1350,GY-140,100,'cloud',1.2,1280,1480),  // New platform
+    MP(1780,GY-110,140,'cloud',1.8,1700,1960),  // Made wider
+    MP(2200,GY-120,110,'cloud',1.6,2100,2350),  // New platform
+    MP(2650,GY-130,130,'cloud',2.0,2550,2800),  // New platform
+    MP(2990,GY-130,150,'cloud',2.0,2900,3160),  // Made wider
+  ],
+  haz:[
+    TH(220,36),   TH(510,54),    TH(820,36),
+    TH(1200,54),  TH(1620,54),   TH(1960,36),
+    TH(2320,54),  TH(2740,72),   TH(3180,54),  TH(3380,54),
+    HOLE(665,46), HOLE(1080,52), HOLE(1750,58), HOLE(2540,52), HOLE(3050,60),
+  ],
+  enems:[
+    EN(340,290,490,1.3,1),
+    EN(680,620,820,1.5,1),
+    EN(990,920,1130,1.4,1),
+    EN(1260,1190,1420,1.6,1,'fast'),
+    EN(1540,1490,1720,1.8,1,'fast'),
+    EN(1820,1760,1960,1.4,1),
+    EN(2100,2020,2280,1.9,1,'shooter'),
+    EN(2460,2360,2600,1.5,1),
+    EN(2660,2610,2800,2.0,1,'fast'),
+    EN(2910,2840,3060,1.6,1,'shooter'),
+    EN(3160,3090,3320,1.8,1,'fast'),
+    EN(3380,3330,3530,1.4,1),
+    // Enemies on moving platforms
+    EN(850,740,1020,1.5,1,'fast',GY-140),     // Patrols first moving platform
+    EN(1350,1280,1480,1.2,1,'normal',GY-180), // Patrols second moving platform
+    EN(1780,1700,1960,1.8,1,'shooter',GY-150), // Patrols third moving platform
+    EN(2200,2100,2350,1.6,1,'normal',GY-160), // Patrols fourth moving platform
+    EN(2650,2550,2800,2.0,1,'fast',GY-170),   // Patrols fifth moving platform
+    EN(2990,2900,3160,2.0,1,'armored',GY-170), // Patrols sixth moving platform
+  ],
+  coins:[
+    {x:360,y:GY-95},{x:470,y:GY-95},{x:640,y:GY-124},
+    {x:800,y:GY-95},{x:990,y:GY-124},{x:1190,y:GY-95},
+    {x:1360,y:GY-154},{x:1540,y:GY-124},{x:1740,y:GY-95},
+    {x:1920,y:GY-154},{x:2100,y:GY-124},{x:2290,y:GY-95},
+    {x:2460,y:GY-154},{x:2650,y:GY-124},{x:2840,y:GY-184},
+    {x:2990,y:GY-124},{x:3140,y:GY-154},{x:3320,y:GY-124},{x:3480,y:GY-95},
+  ],
+  pups:[
+    {x:642,y:GY-130,e:'❤️'},
+    {x:1360,y:GY-160,e:'🤨'},
+    {x:2100,y:GY-130,e:'😭'},
+    {x:3140,y:GY-160,e:'🙂'},
+  ],
+},
+// ─── LEVEL 2: NIGHT CITY ───────────────────────────────────────────────────
+// Urban feel: corridors with walls, more shooters, armored enemies
+{
+  name:'Night City',bg:'night',W:4100,story:STORIES[1],
+  ps:{x:50,y:GY-PH},
+  plat:[
+    P(200,GY-60,90,'metal'),   P(380,GY-90,80,'metal'),
+    P(560,GY-60,90,'metal'),   P(740,GY-110,100,'metal'),
+    P(940,GY-60,90,'metal'),   P(1120,GY-110,90,'metal'),
+    P(1320,GY-60,100,'metal'), P(1520,GY-120,90,'metal'),
+    P(1740,GY-60,90,'metal'),  P(1920,GY-110,100,'metal'),
+    P(2130,GY-60,90,'metal'),  P(2330,GY-120,90,'metal'),
+    P(2540,GY-60,90,'metal'),  P(2730,GY-110,100,'metal'),
+    P(2940,GY-60,90,'metal'),  P(3150,GY-130,90,'metal'),
+    P(3360,GY-60,100,'metal'), P(3580,GY-120,90,'metal'),
+    P(3800,GY-60,90,'metal'),  P(3980,GY-110,100,'metal'),
+    // One "rooftop" section — reachable from ground via low steps
+    P(2200,GY-180,80,'metal'), P(2380,GY-220,80,'metal'),
+    P(2560,GY-180,80,'metal'),
+  ],
+  mplat:[
+    MP(680,GY-130,120,'metal',2.0,620,900),     // Made wider
+    MP(1100,GY-150,100,'metal',1.8,1050,1250),  // New platform
+    MP(1430,GY-140,130,'metal',2.5,1320,1600),  // Made wider
+    MP(1900,GY-160,110,'metal',2.2,1800,2050),  // New platform
+    MP(2300,GY-140,120,'metal',2.4,2200,2450),  // New platform
+    MP(2700,GY-140,140,'metal',2.8,2600,2860),  // Made wider
+    MP(3100,GY-150,110,'metal',2.6,3000,3250),  // New platform
+    MP(3460,GY-150,150,'metal',3.0,3360,3640),  // Made wider
+  ],
+  haz:[
+    TH(160,54),  TH(430,54),  TH(700,72),  TH(1000,54),
+    TH(1240,54), TH(1440,72), TH(1680,54), TH(1840,72),
+    TH(2060,54), TH(2260,54), TH(2500,72), TH(2690,54),
+    TH(2900,54), TH(3080,72), TH(3310,54), TH(3520,72),
+    TH(3740,54), TH(3920,72),
+    HOLE(310,58),  HOLE(620,64),  HOLE(1060,70),
+    HOLE(1560,64), HOLE(1800,72), HOLE(2150,60),
+    HOLE(2480,70), HOLE(2880,68), HOLE(3200,76),
+    HOLE(3640,70), HOLE(3880,76),
+  ],
+  enems:[
+    EN(240,180,380,1.7,1),
+    EN(440,380,580,2.0,1,'fast'),
+    EN(620,560,760,1.8,1,'shooter'),
+    EN(800,740,980,2.2,1,'fast'),
+    EN(1000,940,1170,1.6,1,'armored'),
+    EN(1180,1120,1380,2.1,1,'fast'),
+    EN(1380,1320,1560,1.5,1,'shooter'),
+    EN(1600,1540,1780,2.3,1,'fast'),
+    EN(1800,1740,1970,1.8,1,'armored'),
+    EN(2000,1940,2180,2.0,1,'shooter'),
+    EN(2200,2140,2380,2.4,1,'fast'),
+    EN(2440,2370,2590,1.7,1,'armored'),
+    EN(2600,2540,2780,2.2,1,'shooter'),
+    EN(2800,2730,2990,2.0,1,'fast'),
+    EN(3010,2940,3200,1.9,1,'armored'),
+    EN(3220,3150,3420,2.3,1,'shooter'),
+    EN(3440,3370,3640,2.5,1,'fast'),
+    EN(3660,3590,3860,2.0,1,'armored'),
+    EN(3880,3810,4050,2.2,1,'shooter'),
+    // Enemies on moving platforms
+    EN(680,620,900,2.0,1,'fast',GY-170),       // Patrols first moving platform
+    EN(1100,1050,1250,1.8,1,'shooter',GY-190), // Patrols second moving platform
+    EN(1430,1320,1600,2.5,1,'armored',GY-180), // Patrols third moving platform
+    EN(1900,1800,2050,2.2,1,'fast',GY-200),    // Patrols fourth moving platform
+    EN(2300,2200,2450,2.4,1,'shooter',GY-180), // Patrols fifth moving platform
+    EN(2700,2600,2860,2.8,1,'armored',GY-180), // Patrols sixth moving platform
+    EN(3100,3000,3250,2.6,1,'fast',GY-190),    // Patrols seventh moving platform
+    EN(3460,3360,3640,3.0,1,'bomber',GY-190),  // Patrols eighth moving platform
+  ],
+  coins:[
+    {x:240,y:GY-104},{x:420,y:GY-134},{x:600,y:GY-104},
+    {x:780,y:GY-154},{x:980,y:GY-104},{x:1160,y:GY-154},
+    {x:1360,y:GY-104},{x:1560,y:GY-164},{x:1780,y:GY-104},
+    {x:1960,y:GY-154},{x:2170,y:GY-104},{x:2370,y:GY-164},
+    {x:2240,y:GY-224},{x:2420,y:GY-264},{x:2600,y:GY-224},
+    {x:2580,y:GY-104},{x:2770,y:GY-154},{x:2980,y:GY-104},
+    {x:3190,y:GY-174},{x:3400,y:GY-104},{x:3620,y:GY-164},
+    {x:3840,y:GY-104},{x:4020,y:GY-154},
+  ],
+  pups:[
+    {x:622,y:GY-110,e:'😑'},
+    {x:1386,y:GY-110,e:'❤️'},
+    {x:2242,y:GY-270,e:'🤨'},
+    {x:3200,y:GY-180,e:'😭'},
+    {x:4025,y:GY-160,e:'👍'},
+  ],
+},
+// ─── LEVEL 3: LAVA CASTLE ──────────────────────────────────────────────────
+// Longer stretches, lava pits, armored enemies everywhere, bombers
+{
+  name:'Lava Castle',bg:'castle',W:4700,story:STORIES[2],
+  ps:{x:50,y:GY-PH},
+  plat:[
+    P(160,GY-70,90,'brick'),  P(340,GY-100,80,'brick'),
+    P(520,GY-70,90,'brick'),  P(700,GY-120,90,'brick'),
+    P(900,GY-70,90,'brick'),  P(1090,GY-120,90,'brick'),
+    P(1300,GY-70,90,'brick'), P(1500,GY-140,90,'brick'),
+    P(1720,GY-70,90,'brick'), P(1920,GY-140,90,'brick'),
+    P(2140,GY-70,90,'brick'), P(2360,GY-150,90,'brick'),
+    P(2580,GY-70,90,'brick'), P(2790,GY-150,100,'brick'),
+    P(3020,GY-70,90,'brick'), P(3250,GY-160,90,'brick'),
+    P(3490,GY-70,90,'brick'), P(3720,GY-160,90,'brick'),
+    P(3960,GY-70,90,'brick'), P(4200,GY-170,90,'brick'),
+    P(4450,GY-70,100,'brick'),P(4640,GY-100,80,'brick'),
+  ],
+  mplat:[
+    MP(800,GY-140,62,'brick',2.5,700,980),
+    MP(1600,GY-160,62,'brick',3.0,1500,1800),
+    MP(2460,GY-170,62,'brick',3.5,2360,2660),
+    MP(3130,GY-180,62,'brick',3.0,3020,3340),
+    MP(3870,GY-175,62,'brick',3.5,3720,4060),
+    MP(4310,GY-190,62,'brick',4.0,4200,4530),
+  ],
+  haz:[
+    TH(240,54),  TH(450,72),  TH(640,54),  TH(830,72),
+    TH(1020,54), TH(1220,72), TH(1440,54), TH(1640,72),
+    TH(1870,54), TH(2080,72), TH(2300,54), TH(2520,72),
+    TH(2730,54), TH(2970,72), TH(3210,54), TH(3450,72),
+    TH(3700,54), TH(3930,72), TH(4160,54), TH(4400,72),
+    HOLE(360,80),  HOLE(570,90),  HOLE(760,90),   HOLE(960,100),
+    HOLE(1160,90), HOLE(1380,100),HOLE(1580,90),  HOLE(1800,110),
+    HOLE(2020,90), HOLE(2240,110),HOLE(2460,100), HOLE(2680,110),
+    HOLE(2900,100),HOLE(3130,110),HOLE(3380,100), HOLE(3620,120),
+    HOLE(3860,110),HOLE(4110,120),HOLE(4360,110), HOLE(4580,100),
+  ],
+  enems:[
+    EN(200,140,370,1.8,1),
+    EN(400,350,550,2.2,1,'fast'),
+    EN(580,530,720,1.6,2,'armored'),
+    EN(760,700,930,2.4,1,'shooter'),
+    EN(950,890,1130,1.8,2,'armored'),
+    EN(1140,1080,1340,2.6,1,'fast'),
+    EN(1360,1300,1540,1.7,2,'armored'),
+    EN(1560,1500,1760,2.0,1,'shooter'),
+    EN(1780,1720,1970,2.8,1,'fast'),
+    EN(1990,1930,2200,1.8,2,'armored'),
+    EN(2220,2160,2410,2.2,1,'bomber'),
+    EN(2440,2380,2630,3.0,1,'fast'),
+    EN(2660,2600,2850,1.9,2,'armored'),
+    EN(2880,2820,3080,2.4,1,'shooter'),
+    EN(3110,3050,3310,2.0,2,'armored'),
+    EN(3340,3280,3540,3.2,1,'bomber'),
+    EN(3580,3520,3780,2.2,2,'armored'),
+    EN(3820,3760,4020,2.6,1,'shooter'),
+    EN(4060,4000,4260,2.0,2,'armored'),
+    EN(4290,4230,4490,3.4,1,'bomber'),
+    EN(4520,4460,4680,2.5,2,'armored'),
+  ],
+  coins:[
+    {x:200,y:GY-115},{x:380,y:GY-145},{x:560,y:GY-115},
+    {x:740,y:GY-165},{x:940,y:GY-115},{x:1130,y:GY-165},
+    {x:1340,y:GY-115},{x:1540,y:GY-185},{x:1760,y:GY-115},
+    {x:1960,y:GY-185},{x:2180,y:GY-115},{x:2400,y:GY-195},
+    {x:2620,y:GY-115},{x:2830,y:GY-195},{x:3060,y:GY-115},
+    {x:3290,y:GY-205},{x:3530,y:GY-115},{x:3760,y:GY-205},
+    {x:4000,y:GY-115},{x:4240,y:GY-215},{x:4490,y:GY-115},{x:4680,y:GY-145},
+  ],
+  pups:[
+    {x:385,y:GY-150,e:'❤️'},
+    {x:760,y:GY-170,e:'😭'},
+    {x:1560,y:GY-190,e:'🤨'},
+    {x:2410,y:GY-200,e:'🙂'},
+    {x:3300,y:GY-210,e:'😑'},
+    {x:4250,y:GY-220,e:'👍'},
+    {x:4685,y:GY-150,e:'😭'},
+  ],
+},
+];
+
+// ═══════════════════════════════════════════════
+// GAME STATE
+// ═══════════════════════════════════════════════
+let state='title';
+let curLevel=0,lives=3,score=0;
+let camera={x:0};
+let keys={};
+let projectiles=[];   // player projectiles
+let eProjectiles=[];  // enemy projectiles
+let plats=[],mplats=[],hazards=[],enemies=[],coins=[],pups=[];
+let totalCoins=0,coinsDone=0;
+let lastStory='';
+
+const plr={
+  x:55,y:GY-PH,vx:0,vy:0,w:PW,h:PH,
+  onGround:false,dir:1,jumpCount:0,
+  power:null,powerTimer:0,
+  invincible:false,invTimer:0,
+  canDoubleJump:false,shield:false,scoreMulti:1,
+  shootCD:0,
+  // Animation properties
+  animFrame:0, animTimer:0, animState:'idle',
+  prevY:GY-PH, // for smooth falling animation
+};
+
+// ═══════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════
+function overlap(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+function inHole(x,y,w){
+  for(const h of hazards){
+    if(h.type!=='hole') continue;
+    if(x+w*0.3>h.x && x+w*0.7<h.x+h.w && y>=GY-4) return true;
+  }
+  return false;
+}
+
+// ═══════════════════════════════════════════════
+// LOADER
+// ═══════════════════════════════════════════════
+function loadLevel(idx){
+  const L=LEVELS[idx];
+  Object.assign(plr,{x:L.ps.x,y:L.ps.y,vx:0,vy:0,onGround:false,jumpCount:0,
+    power:null,powerTimer:0,invincible:false,invTimer:0,
+    canDoubleJump:false,shield:false,scoreMulti:1,shootCD:0,dir:1});
+  camera.x=0; lastStory='';
+  particles=[]; projectiles=[]; eProjectiles=[]; floatTexts=[];
+  plats=[...L.plat]; mplats=L.mplat.map(m=>({...m}));
+  hazards=[...L.haz]; enemies=L.enems.map(e=>({...e}));
+  coins=L.coins.map(c=>({...c,got:false})); pups=L.pups.map(p=>({...p,got:false}));
+  totalCoins=coins.length; coinsDone=0;
+  document.getElementById('levelEl').textContent=idx+1;
+  updateHUD();
+  
+  // Add background floating particles for atmosphere
+  for(let i=0; i<20; i++) {
+    const speed = 0.1 + Math.random() * 0.3;
+    const color = L.bg === 'sky' ? '#ffffff15' : L.bg === 'night' ? '#aaaaff12' : '#ffaa0018';
+    particles.push(mkParticle(
+      Math.random()*L.W,
+      Math.random()*150 + 30,
+      {vx:(Math.random()-0.5)*speed, vy:Math.random()*0.05 - 0.02, grav:0},
+      color,
+      Math.random() < 0.3 ? 'circle' : 'spark',
+      0.5 + Math.random() * 1.5,
+      9999
+    ));
+  }
+}
+
+// ═══════════════════════════════════════════════
+// HUD + STORY
+// ═══════════════════════════════════════════════
+function updateHUD(){
+  document.getElementById('scoreEl').textContent=score;
+  document.getElementById('livesEl').textContent='♥'.repeat(Math.max(0,lives));
+  document.getElementById('ayaEl').textContent=coinsDone+'/'+totalCoins;
+  document.getElementById('powerEl').textContent=plr.power||'—';
+}
+function updateStory(){
+  const story=LEVELS[curLevel].story;
+  let chosen=story[0][1];
+  for(const[thr,txt]of story){if(camera.x>=thr)chosen=txt;else break;}
+  if(chosen!==lastStory){
+    lastStory=chosen;
+    const el=document.getElementById('storyText');
+    el.style.opacity='0';
+    setTimeout(()=>{el.textContent=chosen;el.style.opacity='1';},320);
+  }
+}
+
+// ═══════════════════════════════════════════════
+// POWERUPS
+// ═══════════════════════════════════════════════
+const PGLOW={'❤️':'#ff1493','😭':'#00ff88','🤨':'#0088ff','🙂':'#88ff00','😑':'#aa00ff','👍':'#ffaa00'};
+function applyPower(e){
+  plr.power=e; plr.powerTimer=900;
+  if(e==='😭'){plr.invincible=true;plr.invTimer=900;}
+  if(e==='🙂'){plr.canDoubleJump=true;}
+  if(e==='😑'){plr.shield=true;}
+  if(e==='👍'){plr.scoreMulti=3;}
+  sfxPowerup(); updateHUD();
+}
+function clearPower(){
+  plr.power=null; plr.powerTimer=0;
+  plr.invincible=false; plr.canDoubleJump=false; plr.shield=false; plr.scoreMulti=1;
+  updateHUD();
+}
+
+// ═══════════════════════════════════════════════
+// SHOOTING
+// ═══════════════════════════════════════════════
+function shoot(){
+  const em=plr.power;
+  const px=plr.x+(plr.dir>0?plr.w:-10), py=plr.y+plr.h/2-10;
+  if(em==='❤️'){
+    projectiles.push({wx:px,wy:py,vx:plr.dir*8,vy:-2.6,grav:0.42,bounces:3,life:145,emoji:'❤️',w:16,h:16});
+  } else if(em==='🤨'){
+    projectiles.push({wx:px,wy:py,vx:plr.dir*11,vy:0,grav:0,bounces:0,life:72,emoji:'❄️',w:20,h:20,freeze:true});
+  } else if(em==='🙂'){
+    for(let a=-1;a<=1;a++) projectiles.push({wx:px,wy:py,vx:plr.dir*9,vy:a*2.6,grav:0,bounces:0,life:56,emoji:'🙂',w:14,h:14});
+  } else if(em==='😑'){
+    projectiles.push({wx:px,wy:py,vx:plr.dir*6,vy:0,grav:0,bounces:0,life:105,emoji:'😑',w:28,h:28,shield:true});
+  } else if(em==='👍'){
+    projectiles.push({wx:px,wy:py,vx:plr.dir*13,vy:0,grav:0,bounces:0,life:82,emoji:'⭐',w:18,h:18});
+  }
+  plr.shootCD=18; sfxShoot();
+}
+
+// ═══════════════════════════════════════════════
+// DAMAGE
+// ═══════════════════════════════════════════════
+function takeDamage(){
+  if(plr.invincible) return;
+  lives--; updateHUD();
+  hurtEffect(plr.x+plr.w/2,plr.y+plr.h/2);
+  floatTxt(plr.x+plr.w/2,plr.y-10,'💀 -LIFE','#ff4444');
+  sfxHurt();
+  plr.invincible=true; plr.invTimer=140;
+  if(lives<=0){gameOver();return;}
+  plr.x=LEVELS[curLevel].ps.x; plr.y=LEVELS[curLevel].ps.y; plr.vx=plr.vy=0;
+}
+
+// ═══════════════════════════════════════════════
+// UPDATE
+// ═══════════════════════════════════════════════
+function update(){
+  if(state!=='play') return;
+  const L=LEVELS[curLevel];
+  const allP=[...plats,...mplats];
+
+  // Moving platforms
+  mplats.forEach(mp=>{
+    mp.x+=mp.dx;
+    if(mp.x>=mp.x2||mp.x<=mp.x1) mp.dx*=-1;
+    mp.x=Math.max(mp.x1,Math.min(mp.x2,mp.x));
+  });
+
+  // Input
+  const goL=keys['ArrowLeft']||keys['a']||keys['A'];
+  const goR=keys['ArrowRight']||keys['d']||keys['D'];
+  const doJ=keys['ArrowUp']||keys['w']||keys['W']||keys['z']||keys['Z'];
+  if(goL){plr.vx=-SPD;plr.dir=-1;} else if(goR){plr.vx=SPD;plr.dir=1;} else plr.vx*=0.55;
+
+  // Add movement particles for extra life and distinction
+  if(Math.abs(plr.vx) > 0.5 && Math.random() < 0.15) {
+    particles.push(mkParticle(
+      plr.x + plr.w/2 + (Math.random()-0.5)*20,
+      plr.y + plr.h,
+      {vx:(Math.random()-0.5)*0.5, vy:-1-Math.random()*0.5, grav:0.1},
+      '#ff69b4', 'spark', 2, 22
+    ));
+  } else if(Math.random() < 0.03) { // Idle sparkle
+    particles.push(mkParticle(
+      plr.x + plr.w/2 + (Math.random()-0.5)*30,
+      plr.y + plr.h/2 + (Math.random()-0.5)*20,
+      {vx:(Math.random()-0.5)*0.2, vy:-0.1-Math.random()*0.2, grav:0.01},
+      '#ff69b4', 'spark', 1, 25
+    ));
+  }
+
+  // Shoot
+  if(keys[' ']&&plr.power&&plr.shootCD<=0) shoot();
+  if(plr.shootCD>0) plr.shootCD--;
+
+  // Jump
+  if(doJ&&!keys._jh){
+    if(plr.onGround){
+      plr.vy=JF; plr.jumpCount=1; sfxJump();
+      jumpEffect(plr.x+plr.w/2,plr.y+plr.h);
+    } else if(plr.canDoubleJump&&plr.jumpCount<2){
+      plr.vy=JF*0.8; plr.jumpCount++;
+      sfxJump(); burstCircle(plr.x+plr.w/2,plr.y+plr.h,'#aaffcc',8,2);
+    }
+    keys._jh=true;
+  }
+  if(!doJ) keys._jh=false;
+
+  plr.vy=Math.min(plr.vy+G,15);
+
+  // ── Resolve Y ──
+  plr.y+=plr.vy; plr.onGround=false;
+  if(!inHole(plr.x,plr.y,plr.w)&&plr.y+plr.h>=GY){
+    plr.y=GY-plr.h; plr.vy=0; plr.onGround=true; plr.jumpCount=0;
+  }
+  for(const p of allP){
+    if(plr.x+plr.w<=p.x+2||plr.x>=p.x+p.w-2) continue;
+    const prevBot=plr.y-plr.vy+plr.h;
+    if(plr.vy>=0&&plr.y+plr.h>=p.y&&prevBot<=p.y+10){
+      plr.y=p.y-plr.h; plr.vy=0; plr.onGround=true; plr.jumpCount=0;
+    } else if(plr.vy<0&&plr.y<=p.y+p.h&&(plr.y-plr.vy)>=p.y+p.h-5){
+      plr.y=p.y+p.h; plr.vy=1;
+    }
+  }
+
+  // ── Resolve X ──
+  plr.x+=plr.vx;
+  for(const p of allP){
+    if(plr.y+plr.h<=p.y+3||plr.y>=p.y+p.h-3) continue;
+    if(plr.x+plr.w>p.x&&plr.x<p.x+p.w){
+      const oR=(plr.x+plr.w)-p.x, oL=(p.x+p.w)-plr.x;
+      if(oR<oL){plr.x=p.x-plr.w;} else{plr.x=p.x+p.w;} plr.vx=0;
+    }
+  }
+  plr.x=Math.max(0,Math.min(L.W-plr.w,plr.x));
+
+  // Fall / hole
+  if(plr.y>VH+80||inHole(plr.x,plr.y+plr.h-2,plr.w)){takeDamage();return;}
+
+  // Update animations
+  plr.animTimer++;
+  if(Math.abs(plr.vx) > 0.5) {
+    plr.animState = 'walk';
+    plr.animFrame = Math.floor(plr.animTimer / 8) % 4; // 4-frame walk cycle
+  } else {
+    plr.animState = 'idle';
+    plr.animFrame = Math.floor(plr.animTimer / 15) % 2; // 2-frame idle
+  }
+  if(!plr.onGround) {
+    plr.animState = plr.vy < 0 ? 'jump' : 'fall';
+  }
+  plr.prevY = plr.y;
+
+  // Thorns
+  for(const h of hazards){
+    if(h.type!=='thorn') continue;
+    if(overlap(plr,{x:h.x+5,y:h.y+4,w:h.w-10,h:h.h-6})) takeDamage();
+  }
+
+  // Power timers
+  if(plr.powerTimer>0){plr.powerTimer--;if(plr.powerTimer<=0)clearPower();}
+  if(plr.invTimer>0){plr.invTimer--;if(plr.invTimer<=0)plr.invincible=false;}
+
+  // ── ENEMIES ──
+  enemies.forEach(e=>{
+    if(e.hp<=0) return;
+    if(e.frozen>0){e.frozen--;return;}
+
+    const spd=e.spd*(e.type==='fast'?1.55:e.type==='armored'?0.6:e.type==='bomber'?0.7:1);
+    e.x+=e.dir*spd;
+    if(e.x<=e.patX1){e.x=e.patX1;e.dir=1;}
+    if(e.x+EW>=e.patX2){e.x=e.patX2-EW;e.dir=-1;}
+
+    // Enemy gravity
+    e.vy=(e.vy||0)+G*0.4; e.y+=e.vy;
+    if(e.y+EH>=GY&&!inHole(e.x+EW*0.3,e.y+EH,EW*0.4)){e.y=GY-EH;e.vy=0;}
+    for(const p of allP){
+      if(e.x+EW>p.x+2&&e.x<p.x+p.w-2&&e.vy>=0&&e.y+EH>=p.y&&e.y+EH<=p.y+14){e.y=p.y-EH;e.vy=0;}
+    }
+
+    // Enemy shooting — aims toward player
+    if(e.type==='shooter'||e.type==='bomber'){
+      e.shootCD=(e.shootCD||120)-1;
+      const dist=Math.abs(plr.x-e.x);
+      if(e.shootCD<=0&&dist<320){
+        e.shootCD=90+Math.floor(Math.random()*80);
+        const dx=plr.x-(e.x+EW/2);
+        const dy=plr.y+PH/2-(e.y+EH/2);
+        const len=Math.sqrt(dx*dx+dy*dy)||1;
+        if(e.type==='shooter'){
+          // Shoots a small bullet horizontally
+          eProjectiles.push({wx:e.x+EW/2,wy:e.y+EH/2,
+            vx:(dx/len)*5.5,vy:(dy/len)*1.5,grav:0,life:90,w:10,h:10,emoji:'💢'});
+          sfxEnemyShoot();
+        } else if(e.type==='bomber'){
+          // Drops a bomb downward
+          eProjectiles.push({wx:e.x+EW/2,wy:e.y+EH,
+            vx:0,vy:1,grav:0.35,life:80,w:12,h:12,emoji:'💣',bomb:true});
+          sfxEnemyShoot();
+        }
+      }
+    }
+
+    // Player collision
+    if(overlap(plr,{x:e.x,y:e.y,w:EW,h:EH})){
+      const canStomp=e.type!=='armored';
+      const stomping=plr.y+plr.h<=e.y+12&&plr.vy>0;
+      if(stomping&&canStomp){
+        e.hp--; plr.vy=-8;
+        stompEffect(e.x+EW/2,e.y); sfxStomp();
+        floatTxt(e.x+EW/2,e.y,'+150','#ffff44');
+        score+=150*plr.scoreMulti;
+        if(e.hp<=0){deadEffect(e.x+EW/2,e.y);score+=50*plr.scoreMulti;floatTxt(e.x+EW/2,e.y-18,'💥+50','#ff8800');}
+        updateHUD();
+      } else if(stomping&&!canStomp&&!plr.invincible){
+        // bounce off armored enemy's head without killing
+        plr.vy=-5;
+        floatTxt(e.x+EW/2,e.y,'ARMORED!','#ff8800');
+        burstSparks(e.x+EW/2,e.y,'#cc8800',6);
+        takeDamage();
+      } else if(!plr.invincible){
+        if(plr.shield){
+          e.hp--;e.dir*=-1;burstCircle(e.x+EW/2,e.y,'#8888ff',10);
+          if(e.hp<=0){deadEffect(e.x+EW/2,e.y);score+=200*plr.scoreMulti;updateHUD();}
+        } else takeDamage();
+      }
+    }
+  });
+
+  // ── Player projectiles ──
+  projectiles.forEach(p=>{
+    p.wx+=p.vx; p.wy+=p.vy; p.vy+=(p.grav||0); p.life--;
+    if(p.bounces>0&&p.wy+p.h>=GY){p.wy=GY-p.h;p.vy*=-0.52;p.bounces--;}
+    if(p.wx<0||p.wx>L.W+50) p.life=0;
+    enemies.forEach(e=>{
+      if(e.hp<=0||p.life<=0) return;
+      if(overlap({x:p.wx,y:p.wy,w:p.w,h:p.h},{x:e.x,y:e.y,w:EW,h:EH})){
+        if(p.freeze){e.frozen=260;burstCircle(e.x,e.y,'#88ccff',8);sfxFreeze();}
+        else{e.hp--;burstSparks(e.x+EW/2,e.y,'#ff8866',8);}
+        if(e.hp<=0){deadEffect(e.x+EW/2,e.y);score+=200*plr.scoreMulti;
+          floatTxt(e.x+EW/2,e.y,'+200','#ffcc00');sfxStomp();}
+        p.life=0; updateHUD();
+      }
+    });
+  });
+  projectiles=projectiles.filter(p=>p.life>0);
+
+  // ── Enemy projectiles ──
+  eProjectiles.forEach(ep=>{
+    ep.wx+=ep.vx; ep.wy+=ep.vy; ep.vy+=(ep.grav||0); ep.life--;
+    if(ep.wy+ep.h>=GY){
+      if(ep.bomb){
+        // bomb explodes on ground
+        burstCircle(ep.wx,ep.wy,'#ff8800',14,5);
+        ringPop(ep.wx,ep.wy,'rgba(255,120,0,0.7)',30);
+        floatTxt(ep.wx,ep.wy,'💥','#ff8800');
+        // damage player if nearby
+        if(Math.abs(plr.x-ep.wx)<60&&Math.abs(plr.y-ep.wy)<60) takeDamage();
+        ep.life=0; return;
+      }
+      ep.life=0;
+    }
+    if(!plr.invincible&&overlap(plr,{x:ep.wx,y:ep.wy,w:ep.w,h:ep.h})){
+      if(plr.shield){
+        // reflect
+        ep.vx*=-1; ep.vy*=-0.5; burstSparks(ep.wx,ep.wy,'#8888ff',6);
+      } else { takeDamage(); ep.life=0; }
+    }
+  });
+  eProjectiles=eProjectiles.filter(ep=>ep.life>0);
+
+  // ── Coins ──
+  coins.forEach(c=>{
+    if(c.got) return;
+    if(overlap(plr,{x:c.x-15,y:c.y-10,w:32,h:24})){
+      c.got=true; coinsDone++;
+      score+=100*plr.scoreMulti; coinEffect(c.x,c.y);
+      floatTxt(c.x,c.y,'Aya! ✨','#00ffff'); sfxCoin(); updateHUD();
+      if(coinsDone>=totalCoins) levelComplete();
+    }
+  });
+
+  // ── Powerups ──
+  pups.forEach(p=>{
+    if(p.got) return;
+    if(overlap(plr,{x:p.x-16,y:p.y-16,w:36,h:36})){
+      p.got=true; powerupEffect(p.x,p.y,PGLOW[p.e]||'#fff');
+      floatTxt(p.x,p.y,p.e+' GET!','#fff'); applyPower(p.e);
+    }
+  });
+
+  // ── Particles ──
+  particles.forEach(p=>{
+    p.wx+=p.vx; p.wy+=p.vy; p.vy+=(p.grav||0); p.life--; p.rot+=(p.rotV||0);
+    if(p.shape==='ring') p.r+=2.2;
+  });
+  particles=particles.filter(p=>p.life>0);
+  floatTexts.forEach(t=>{t.wy+=t.vy;t.alpha-=0.013;t.life--;});
+  floatTexts=floatTexts.filter(t=>t.life>0);
+
+  // ── Camera ──
+  const tx=plr.x-VW/3;
+  camera.x+=(tx-camera.x)*0.1;
+  camera.x=Math.max(0,Math.min(L.W-VW,camera.x));
+
+  updateStory(); updateHUD();
+}
+
+// ═══════════════════════════════════════════════
+// DRAW FRAME
+// ═══════════════════════════════════════════════
+function drawFrame(){
+  ctx.clearRect(0,0,VW,VH);
+  if(state==='title') return;
+  const L=LEVELS[curLevel];
+  const cx=camera.x;
+
+  drawBackground(L.bg,L.W);
+
+  // Platforms
+  [...plats,...mplats].forEach(p=>{
+    const rx=p.x-cx;
+    if(rx>VW+4||rx+p.w<-4) return;
+    drawTile(rx,p.y,p.w,p.h,p.style);
+    if(p.moving){ctx.save();ctx.strokeStyle='rgba(255,210,60,0.55)';ctx.lineWidth=2;ctx.strokeRect(rx+1,p.y+1,p.w-2,p.h-2);ctx.restore();}
+  });
+
+  drawGround(L.bg);
+
+  // Hazards — drawn on top of ground
+  hazards.forEach(h=>drawHazardDecal(h,cx));
+
+  // Coins
+  coins.forEach(c=>{
+    if(c.got) return;
+    const rx=c.x-cx;
+    if(rx<-40||rx>VW+40) return;
+    const bob=Math.sin(Date.now()/300+c.x*0.012)*5;
+    const rot=Math.sin(Date.now()/400+c.x*0.008)*0.3;
+    ctx.save();
+    ctx.translate(rx, c.y+bob);
+    ctx.rotate(rot);
+    // Outer glow ring - CYAN THEME
+    ctx.strokeStyle='rgba(0,255,255,0.4)'; ctx.lineWidth=12;
+    ctx.beginPath(); ctx.arc(0,0,16,0,Math.PI*2); ctx.stroke();
+    // Inner glow - CYAN THEME
+    ctx.strokeStyle='rgba(0,200,255,0.6)'; ctx.lineWidth=6;
+    ctx.beginPath(); ctx.arc(0,0,14,0,Math.PI*2); ctx.stroke();
+    // Sparkle effect - CYAN THEME
+    if(Math.random() < 0.05) {
+      particles.push(mkParticle(c.x + (Math.random()-0.5)*30, c.y + bob + (Math.random()-0.5)*20,
+        {vx:(Math.random()-0.5)*0.5, vy:-0.5-Math.random()*0.3, grav:0.01},
+        '#00ffff', 'spark', 1.5, 20));
+    }
+    ctx.font='bold 11px "Press Start 2P",monospace';
+    ctx.fillStyle='#00ffff'; ctx.shadowColor='#00aaff'; ctx.shadowBlur=12;
+    ctx.strokeStyle='#ffffff'; ctx.lineWidth=2;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.strokeText('Aya',0,0); // White outline first
+    ctx.fillText('Aya',0,0);   // Then cyan fill
+    ctx.restore();
+  });
+
+  // Powerup boxes
+  pups.forEach(p=>{
+    if(p.got) return;
+    const rx=p.x-cx;
+    if(rx<-40||rx>VW+40) return;
+    const bob=Math.sin(Date.now()/260+p.x*0.012)*6;
+    const pulse = Math.sin(Date.now()/200+p.x*0.01)*0.1 + 1;
+    ctx.save();
+    ctx.translate(rx, p.y+bob);
+    ctx.scale(pulse, pulse);
+    drawTile(-16,-16,34,32,'brick');
+    // Add glow effect
+    ctx.shadowColor=PGLOW[p.e]||'#ffffff'; ctx.shadowBlur=20;
+    ctx.font='22px serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(p.e,0,0);
+    // Sparkle particles
+    if(Math.random() < 0.08) {
+      particles.push(mkParticle(p.x + (Math.random()-0.5)*40, p.y + bob + (Math.random()-0.5)*30,
+        {vx:(Math.random()-0.5)*0.8, vy:-0.3-Math.random()*0.4, grav:0.005},
+        PGLOW[p.e]||'#ffffff', 'spark', 2, 25));
+    }
+    ctx.restore();
+  });
+
+  // Enemies
+  enemies.forEach(e=>{
+    if(e.hp<=0) return;
+    const rx=e.x-cx+EW/2;
+    if(rx>VW+80||rx<-80) return;
+    const t=Date.now();
+    const bob=Math.sin(t/210+e.origX*0.012)*3;
+    const by=e.y+bob;
+    ctx.save();
+
+    const isArmored=e.type==='armored';
+    const isShooter=e.type==='shooter';
+    const isBomber=e.type==='bomber';
+
+    // Glow per type - ENHANCED COLORS
+    if(e.frozen>0){ctx.shadowColor='#00ffff';ctx.shadowBlur=20;} // Bright cyan
+    else if(isArmored){ctx.shadowColor='#ffaa00';ctx.shadowBlur=16;} // Orange-gold
+    else if(isShooter){ctx.shadowColor='#ff0088';ctx.shadowBlur=14;} // Hot pink
+    else if(isBomber){ctx.shadowColor='#ff4400';ctx.shadowBlur=15;} // Bright red-orange
+    else if(e.type==='fast'){ctx.shadowColor='#aa00ff';ctx.shadowBlur=12;} // Purple
+    else {ctx.shadowColor='#ff4444';ctx.shadowBlur=10;} // Normal red
+
+    const bodyC=e.frozen>0?'#00dddd':isArmored?'#aa5500':isShooter?'#cc0088':isBomber?'#cc3300':e.type==='fast'?'#8800cc':'#ff3333';
+
+    // Armored shell outline - GOLDEN
+    if(isArmored){
+      ctx.strokeStyle='#ffcc00'; ctx.lineWidth=4;
+      ctx.beginPath(); ctx.ellipse(rx,by+EH*0.55,EW*0.48,EH*0.48,0,0,Math.PI*2); ctx.stroke();
+    }
+    // Body
+    ctx.fillStyle=bodyC;
+    ctx.beginPath(); ctx.ellipse(rx,by+EH*0.56,EW*0.42,EH*0.42,0,0,Math.PI*2); ctx.fill();
+    // Armored chest plate - GOLDEN
+    if(isArmored){
+      ctx.fillStyle='#ffdd44';
+      ctx.beginPath(); ctx.ellipse(rx,by+EH*0.62,EW*0.28,EH*0.22,0,0,Math.PI*2); ctx.fill();
+    }
+    // Head
+    ctx.fillStyle=e.frozen>0?'#88ffff':isArmored?'#ffdd88':isShooter?'#ff88cc':isBomber?'#ffaa66':e.type==='fast'?'#cc88ff':'#ffcc88';
+    ctx.beginPath(); ctx.arc(rx,by+EH*0.2,EW*0.29,0,Math.PI*2); ctx.fill();
+    // Armored helmet - GOLDEN
+    if(isArmored){
+      ctx.fillStyle='#ffcc00';
+      ctx.beginPath(); ctx.arc(rx,by+EH*0.12,EW*0.26,Math.PI,0); ctx.fill();
+      ctx.fillRect(rx-EW*0.26,by+EH*0.12,EW*0.52,5);
+    }
+    // Eyes - MATCHING ENEMY COLORS
+    const eo=e.dir>0?4.5:-4.5;
+    const eyeColor = e.frozen>0 ? '#0088cc' : isArmored ? '#ffffff' : isShooter ? '#ff44aa' : isBomber ? '#ff6644' : e.type==='fast' ? '#cc44ff' : '#ffffff';
+    ctx.fillStyle=eyeColor;
+    ctx.beginPath(); ctx.arc(rx+eo,by+EH*0.16,2.6,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(rx-eo+e.dir*2,by+EH*0.16,2.6,0,Math.PI*2); ctx.fill();
+    // Shooter has targeting sight - PINK
+    if(isShooter){
+      ctx.strokeStyle='rgba(255,68,170,0.8)'; ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.arc(rx+eo,by+EH*0.16,5,0,Math.PI*2); ctx.stroke();
+    }
+    // Bomber has fuse - ORANGE
+    if(isBomber){
+      ctx.fillStyle='#ff8844';
+      ctx.fillRect(rx+EW*0.2,by+EH*0.45,4,12);
+      const fuseFlicker=Math.sin(t/80)*2;
+      ctx.fillStyle='#ffff00'; ctx.beginPath(); ctx.arc(rx+EW*0.2+2,by+EH*0.45+fuseFlicker,3,0,Math.PI*2); ctx.fill();
+    }
+    // Eyebrows - MATCHING ENEMY COLORS
+    const browColor = e.frozen>0 ? '#006699' : isArmored ? '#ffffff' : isShooter ? '#ff44aa' : isBomber ? '#ff6644' : e.type==='fast' ? '#cc44ff' : '#ffffff';
+    ctx.strokeStyle=browColor; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(rx+eo-4,by+EH*0.1); ctx.lineTo(rx+eo+4,by+EH*0.08); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(rx-eo-2+e.dir*2,by+EH*0.08); ctx.lineTo(rx-eo+4+e.dir*2,by+EH*0.1); ctx.stroke();
+    // Name tag - MATCHING ENEMY COLORS
+    ctx.shadowBlur=0;
+    ctx.font='bold 6px "Press Start 2P",monospace';
+    ctx.fillStyle=isArmored?'#ffdd44':isShooter?'#ff44aa':isBomber?'#ff8844':e.frozen>0?'#44ffff':e.type==='fast'?'#cc44ff':'#ff6666';
+    ctx.textAlign='center'; ctx.textBaseline='bottom';
+    ctx.fillText(isArmored?'[ARMORED]':isShooter?'[SHOOTER]':isBomber?'[BOMBER]':e.type==='fast'?'[FAST]':'Souhaib',rx,by-1);
+    // CANNOT STOMP warning - GOLDEN
+    if(isArmored){
+      ctx.font='5px "Press Start 2P",monospace'; ctx.fillStyle='#ffaa00';
+      ctx.fillText('NO STOMP',rx,by-10);
+    }
+    // HP pips - MATCHING ENEMY COLORS
+    for(let hi=0;hi<e.maxHp;hi++){
+      const hpColor = isArmored ? '#ffaa00' : isShooter ? '#ff44aa' : isBomber ? '#ff6644' : e.frozen>0 ? '#44ffff' : e.type==='fast' ? '#cc44ff' : '#ff4444';
+      ctx.fillStyle=hi<e.hp ? hpColor : '#333';
+      ctx.beginPath(); ctx.arc(rx-((e.maxHp-1)*5)+(hi*10),by-18,3,0,Math.PI*2); ctx.fill();
+    }
+    if(e.frozen>0){ctx.font='12px serif';ctx.fillText('❄️',rx,by-20);}
+    ctx.restore();
+  });
+
+  // Player
+  {
+    const rx=plr.x-cx;
+    ctx.save();
+    if(plr.invincible&&Math.floor(Date.now()/60)%2===0) ctx.globalAlpha=0.22;
+    
+    // Enhanced glow for Aya with pulsing effect
+    const pulseIntensity = 0.8 + Math.sin(Date.now() * 0.005) * 0.2; // Subtle pulse
+    ctx.shadowColor='#ff69b4'; // Hot pink glow
+    ctx.shadowBlur=20 + pulseIntensity * 10;
+    if(plr.power){ctx.shadowColor=PGLOW[plr.power]||'#ff69b4';ctx.shadowBlur=25 + pulseIntensity * 15;}
+    
+    // Body with animation - PINK COLOR
+    ctx.font='bold 23px "Fredoka One",cursive';
+    ctx.fillStyle=plr.invincible&&plr.power==='😭'?'#66ffcc':'#ff69b4'; // Hot pink
+    ctx.strokeStyle='#ffffff'; // White outline
+    ctx.lineWidth=3;
+    ctx.textAlign='center'; ctx.textBaseline='top';
+    
+    let bodyOffsetY = 0;
+    let bodyText = 'Aya';
+    
+    // Add sparkle particles around Aya
+    if(Math.random() < 0.1) {
+      particles.push(mkParticle(
+        plr.x + plr.w/2 + (Math.random()-0.5)*40,
+        plr.y + plr.h/2 + (Math.random()-0.5)*30,
+        {vx:(Math.random()-0.5)*0.3, vy:-0.2-Math.random()*0.3, grav:0.005},
+        '#ff69b4', 'spark', 1.5, 20
+      ));
+    }
+    
+    if(plr.animState === 'walk') {
+      // Walking animation - slight bob and lean
+      const walkBob = Math.sin(plr.animFrame * Math.PI / 2) * 2;
+      bodyOffsetY = walkBob;
+      // Alternate between slight leans
+      if(plr.animFrame % 2 === 0) {
+        ctx.save();
+        ctx.translate(rx+plr.w/2, plr.y + bodyOffsetY);
+        ctx.rotate(plr.dir * 0.1);
+        ctx.strokeText(bodyText, 0, 0); // Outline first
+        ctx.fillText(bodyText, 0, 0);   // Then fill
+        ctx.restore();
+      } else {
+        ctx.strokeText(bodyText, rx+plr.w/2, plr.y + bodyOffsetY);
+        ctx.fillText(bodyText, rx+plr.w/2, plr.y + bodyOffsetY);
+      }
+    } else if(plr.animState === 'jump') {
+      // Jump pose - arms up
+      bodyText = 'Aya!';
+      bodyOffsetY = -3;
+      ctx.strokeText(bodyText, rx+plr.w/2, plr.y + bodyOffsetY);
+      ctx.fillText(bodyText, rx+plr.w/2, plr.y + bodyOffsetY);
+    } else if(plr.animState === 'fall') {
+      // Fall pose - arms out
+      bodyText = 'Aya';
+      bodyOffsetY = 2;
+      ctx.strokeText(bodyText, rx+plr.w/2, plr.y + bodyOffsetY);
+      ctx.fillText(bodyText, rx+plr.w/2, plr.y + bodyOffsetY);
+    } else {
+      // Idle animation - gentle breathing
+      const idleBob = Math.sin(plr.animTimer * 0.1) * 1;
+      bodyOffsetY = idleBob;
+      ctx.strokeText(bodyText, rx+plr.w/2, plr.y + bodyOffsetY);
+      ctx.fillText(bodyText, rx+plr.w/2, plr.y + bodyOffsetY);
+    }
+    
+    // Feet with improved animation - PINK THEME
+    ctx.fillStyle='#ff1493'; // Deep pink feet
+    ctx.strokeStyle='#ffffff';
+    ctx.lineWidth=1;
+    if(plr.animState === 'walk') {
+      // Walking feet animation
+      const footOffset = plr.animFrame % 2 === 0 ? 0 : 8;
+      const footX1 = rx+plr.w*0.18 + footOffset * plr.dir;
+      const footX2 = rx+plr.w*0.54 - footOffset * plr.dir;
+      const footY = plr.y+plr.h-6 + bodyOffsetY;
+      
+      ctx.strokeRect(footX1, footY, 8, 6);
+      ctx.fillRect(footX1, footY, 8, 6);
+      ctx.strokeRect(footX2, footY, 8, 6);
+      ctx.fillRect(footX2, footY, 8, 6);
+    } else if(plr.animState === 'jump') {
+      // Jump feet - tucked
+      const footX1 = rx+plr.w*0.25;
+      const footX2 = rx+plr.w*0.55;
+      const footY = plr.y+plr.h-4 + bodyOffsetY;
+      
+      ctx.strokeRect(footX1, footY, 6, 4);
+      ctx.fillRect(footX1, footY, 6, 4);
+      ctx.strokeRect(footX2, footY, 6, 4);
+      ctx.fillRect(footX2, footY, 6, 4);
+    } else {
+      // Idle feet
+      const footX1 = rx+plr.w*0.18;
+      const footX2 = rx+plr.w*0.54;
+      const footY = plr.y+plr.h-5 + bodyOffsetY;
+      
+      ctx.strokeRect(footX1, footY, 10, 5);
+      ctx.fillRect(footX1, footY, 10, 5);
+      ctx.strokeRect(footX2, footY, 10, 5);
+      ctx.fillRect(footX2, footY, 10, 5);
+    }
+    
+    if(plr.shield){
+      ctx.restore(); ctx.save();
+      ctx.strokeStyle='rgba(255,105,180,0.9)'; // Pink shield
+      ctx.lineWidth=4;
+      ctx.shadowColor='#ff69b4'; ctx.shadowBlur=18;
+      ctx.beginPath(); ctx.arc(rx+plr.w/2, plr.y+plr.h/2 + bodyOffsetY, 26, 0, Math.PI*2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Player projectiles
+  projectiles.forEach(p=>{
+    const rx=p.wx-cx;
+    ctx.save(); ctx.font='17px serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.shadowColor='rgba(255,255,255,0.4)'; ctx.shadowBlur=8;
+    ctx.fillText(p.emoji||'•',rx,p.wy); ctx.restore();
+  });
+
+  // Enemy projectiles — bigger, clearly dangerous - COLOR CODED
+  eProjectiles.forEach(ep=>{
+    const rx=ep.wx-cx;
+    ctx.save();
+    ctx.font='16px serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    // Color based on projectile type
+    const projColor = ep.emoji === '💢' ? '#ff44aa' : ep.emoji === '💣' ? '#ff6644' : '#ff4400';
+    ctx.shadowColor=projColor; ctx.shadowBlur=12;
+    ctx.fillStyle=projColor;
+    ctx.fillText(ep.emoji||'●',rx,ep.wy);
+    ctx.restore();
+  });
+
+  // Particles
+  particles.forEach(p=>{
+    const rx=p.wx-cx; const alpha=Math.max(0,p.life/p.ml);
+    ctx.save(); ctx.globalAlpha=alpha;
+    if(p.shape==='circle'){
+      ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(rx,p.wy,p.r,0,Math.PI*2); ctx.fill();
+    } else if(p.shape==='spark'){
+      ctx.strokeStyle=p.color; ctx.lineWidth=p.r;
+      ctx.save(); ctx.translate(rx,p.wy); ctx.rotate(p.rot);
+      ctx.beginPath(); ctx.moveTo(-p.r*3,0); ctx.lineTo(p.r*3,0); ctx.stroke();
+      ctx.restore();
+    } else if(p.shape==='ring'){
+      ctx.strokeStyle=p.color; ctx.lineWidth=2.5;
+      ctx.beginPath(); ctx.arc(rx,p.wy,p.r,0,Math.PI*2); ctx.stroke();
+    }
+    ctx.restore();
+  });
+
+  // Float texts
+  floatTexts.forEach(t=>{
+    const rx=t.wx-cx;
+    ctx.save(); ctx.globalAlpha=Math.max(0,t.alpha);
+    ctx.font='bold 12px "Fredoka One",cursive';
+    ctx.fillStyle=t.color||'#ffff88'; ctx.shadowColor='rgba(0,0,0,0.8)'; ctx.shadowBlur=4;
+    ctx.textAlign='center'; ctx.textBaseline='top';
+    ctx.fillText(t.txt,rx,t.wy); ctx.restore();
+  });
+
+  // Power timer bar
+  if(plr.power&&plr.powerTimer>0){
+    const frac=plr.powerTimer/900;
+    ctx.save();
+    ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(VW-130,VH-16,120,11);
+    ctx.fillStyle=PGLOW[plr.power]||'#ffcc00'; ctx.fillRect(VW-130,VH-16,120*frac,11);
+    ctx.font='6px "Press Start 2P"'; ctx.fillStyle='#fff'; ctx.textAlign='center';
+    ctx.fillText(plr.power+' '+Math.ceil(plr.powerTimer/60)+'s',VW-70,VH-15);
+    ctx.restore();
+  }
+}
+
+// ═══════════════════════════════════════════════
+// GAME FLOW
+// ═══════════════════════════════════════════════
+function levelComplete(){
+  state='levelEnd'; sfxLevelClear();
+  const last=curLevel>=LEVELS.length-1;
+  showOverlay(
+    last?'VICTORY!':'LEVEL '+(curLevel+1)+' CLEAR!',
+    (last?'All Aya signs recovered!\nSouhaib utterly defeated. 💀\n\n':'Next level unlocked!\n\n')+
+    'Score: '+score+' | Signs found: '+coinsDone+'/'+totalCoins,
+    last?'PLAY AGAIN 🔄':'NEXT LEVEL ▶',
+    ()=>{ if(last){lives=3;score=0;curLevel=0;}else curLevel++; loadLevel(curLevel);state='play';}
+  );
+}
+function gameOver(){
+  state='gameOver'; sfxDead();
+  showOverlay('GAME OVER','Score: '+score+'\nSouhaib wins... this time.','TRY AGAIN',
+    ()=>{lives=3;score=0;curLevel=0;loadLevel(0);state='play';});
+}
+function showOverlay(title,msg,btn,cb){
+  const ov=document.getElementById('overlay');
+  ov.style.display='flex';
+  ov.innerHTML=`<h1>${title}</h1>
+    <p style="white-space:pre-line">${msg}</p>
+    <button class="btn" id="ovBtn">${btn}</button>`;
+  document.getElementById('ovBtn').onclick=()=>{ov.style.display='none';cb();};
+}
+
+// ═══════════════════════════════════════════════
+// LOOP
+// ═══════════════════════════════════════════════
+let lastTs=0;
+function loop(ts){
+  requestAnimationFrame(loop);
+  if(ts-lastTs>100){lastTs=ts;return;}
+  lastTs=ts;
+  if(state==='play') update();
+  drawFrame();
+}
+
+// ═══════════════════════════════════════════════
+// INPUT
+// ═══════════════════════════════════════════════
+document.addEventListener('keydown',e=>{
+  keys[e.key]=true;
+  if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup',e=>keys[e.key]=false);
+
+// ═══════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════
+document.getElementById('startBtn').onclick=()=>{
+  initAudio();
+  document.getElementById('overlay').style.display='none';
+  lives=3; score=0; curLevel=0; loadLevel(0); state='play';
+};
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
